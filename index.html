@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đoán Số (cheat)</title>
+<meta name="claude:search" content="Trò đoán số Bulls & Cows (1A2B, Mastermind chữ số) trong đó máy không chốt đáp án mà trả lời linh hoạt để kéo người chơi đến ít nhất lượt 7. Người chơi nhập 4 chữ số khác nhau, xem số Bull và Cow. Evil / adversarial Bulls and Cows, giống Absurdle. Có thêm chế độ máy siêu cấp trả lời ngẫu nhiên ở lượt đầu. Bấm vào từng lượt để xem lại chữ số nào bị loại hoặc chắc chắn có.">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600&family=Bricolage+Grotesque:wght@700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* sổ ghi điểm một cột: lịch sử ở trên, bàn phím ở dưới */
+:root{--bg:#eef1ec;--card:#fbfcfa;--ink:#17261f;--mute:#5d6b63;--line:#cfd7d0;--bull:#a8382a;--cow:#1f5f99;--accent:#1d5c43;--on:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111916;--card:#19241f;--ink:#e6ede8;--mute:#94a59b;--line:#304039;--bull:#f08a76;--cow:#7cb8ee;--accent:#6fcf9f;--on:#0d1612;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111916;--card:#19241f;--ink:#e6ede8;--mute:#94a59b;--line:#304039;--bull:#f08a76;--cow:#7cb8ee;--accent:#6fcf9f;--on:#0d1612;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif}
+main{max-width:420px;margin:0 auto;padding:20px 16px 32px;display:flex;flex-direction:column;gap:14px}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;cursor:pointer;min-height:44px;padding:0 14px}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--cow);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+h1{font:700 30px/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:0}
+header p{margin:4px 0 0;color:var(--mute);font-size:14px}
+</style>
+<header><h1>Bulls &amp; Cows ăn gian</h1><p>Đoán 4 chữ số khác nhau, số 0 được đứng đầu. <b style="color:var(--bull)">A</b> = đúng chữ số, đúng chỗ. <b style="color:var(--cow)">B</b> = đúng chữ số, sai chỗ.</p></header>
+<style>#m0[aria-pressed="true"],#m1[aria-pressed="true"]{border:2px solid var(--accent);font-weight:600}</style>
+<div class="row"><button id="m0">Máy ăn gian</button><button id="m1">Máy siêu cấp</button></div>
+<style>
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{font-size:12px;font-weight:600;color:var(--mute);text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)}
+td{padding:7px 10px;border-bottom:1px solid var(--line);font-family:"JetBrains Mono",monospace}
+td.g{font-size:22px;letter-spacing:.3em;font-weight:700}
+.a{color:var(--bull);font-weight:700}.b{color:var(--cow);font-weight:700}
+tr.seven td{border-top:3px solid var(--accent)}
+.n{color:var(--mute);text-align:right}
+tr[data-i]{cursor:pointer}tr[data-i]:hover td,tr.sel td{background:var(--bg)}
+tr[data-i]:focus-visible{outline:3px solid var(--cow);outline-offset:-3px}
+tr.rv td{font:14px/1.5 "Be Vietnam Pro",system-ui,sans-serif;padding:10px;border-bottom:3px solid var(--accent)}
+.rv p{margin:0 0 6px}.rv .lg{font-size:12px;color:var(--mute)}
+.gr{display:grid;grid-template-columns:54px repeat(10,1fr);gap:2px;margin:8px 0;font:13px "JetBrains Mono",monospace;text-align:center}
+.gr>span{padding:3px 0;border-radius:4px;border:1px solid transparent}
+.gr .h{color:var(--mute);font-weight:700}.gr .l{text-align:left;font:12px "Be Vietnam Pro",sans-serif;color:var(--mute);padding:4px 0 0 2px}
+.gr .x{color:var(--mute);opacity:.5}.gr .nw{color:var(--bull);font-weight:700}.gr .in{color:var(--accent);font-weight:700}
+.gr .new{background:var(--card);box-shadow:0 0 0 2px var(--accent)}.gr .g{border-color:var(--cow)}
+#hint{margin:-6px 0 0;font-size:13px;color:var(--mute)}
+s{color:var(--mute)}small{font:12px "Be Vietnam Pro",sans-serif;letter-spacing:0;color:var(--mute);margin-left:4px}
+#digits{margin:-6px 0 0;font-size:14px;color:var(--mute)}
+</style>
+<table><thead><tr><th>Lượt</th><th>Lần đoán</th><th>Kết quả</th><th class="n" id="nh" hidden>Còn lại</th></tr></thead><tbody id="rows"></tbody></table>
+<style>
+#msg{margin:0;min-height:48px;font-weight:600}
+.slots{display:flex;gap:8px;justify-content:center}
+.slots span{width:56px;height:60px;border:2px solid var(--line);border-radius:8px;background:var(--card);display:grid;place-items:center;font:700 28px "JetBrains Mono",monospace}
+.pad{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.pad button{font:700 22px "JetBrains Mono",monospace;min-height:50px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+#go{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+</style>
+<p id="hint" hidden>Bấm vào một lượt để xem lượt đó loại hay xác nhận chữ số nào.</p>
+<p id="digits"></p>
+<p id="msg" role="status">Đang xáo bài…</p>
+<div class="slots" id="slots" aria-label="Số đang nhập"><span></span><span></span><span></span><span></span></div>
+<div class="pad" id="pad"></div>
+<div class="row"><button id="del">Xoá</button><button id="go" disabled>Đoán</button></div>
+<div class="row"><button id="peek" aria-pressed="false">Soi máy</button><button id="give">Bỏ cuộc</button><button id="new">Ván mới</button></div>
+<style>
+h2{font:700 20px/1.2 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0 0}
+.bench p{margin:0;font-size:14px;color:var(--mute)}.bench{display:flex;flex-direction:column;gap:10px}
+.scroll{overflow-x:auto}.bench td,.bench th{white-space:nowrap;padding:6px 5px;text-align:right;font-size:13px}.bench th:first-child,.bench td:first-child{text-align:left;font-family:"Be Vietnam Pro",sans-serif}
+</style>
+<section class="bench">
+<h2>Cho máy đấu với máy ăn gian</h2>
+<p><b>Máy siêu cấp</b> trả lời lượt 1 ngẫu nhiên, đúng theo xác suất của máy trung thực, rồi mới ăn gian. Khi bạn chỉ đoán số còn khả thi, nó tìm cách giăng bẫy loại từng số một.</p>
+<div class="row"><button id="s1">Xem chiến lược 1</button><button id="s2">Xem chiến lược 2</button></div>
+<p><b>1. Ngẫu nhiên khả thi:</b> luôn đoán một số bất kỳ còn khớp mọi kết quả.</p>
+<p><b>2. Tối ưu:</b> đi theo cây quyết định không quá 7 lượt. Nó có thể đoán số biết chắc là sai (ghi "dò") để loại chữ số. Chữ số gạch ngang đã bị loại từ trước.</p>
+<p>Tỉ lệ số lượt cần để thắng (TB = trung bình). "Gian" là máy ăn gian, "thật" là máy chốt số trước, "siêu" là máy siêu cấp (tính theo xác suất của câu trả lời đầu). Số ván lần lượt: 2500, 200, 20160, 5040; máy siêu cấp mô phỏng 300 ván cho mỗi câu trả lời đầu.</p>
+<div class="scroll"><table>
+<thead><tr><th>Đối đầu</th><th>≤6</th><th>7</th><th>8</th><th>9</th><th>TB</th></tr></thead>
+<tbody>
+<tr><td>CL1 · gian</td><td>0%</td><td>26,9%</td><td>69,7%</td><td>3,4%</td><td>7,77</td></tr>
+<tr><td>CL2 · gian</td><td>0%</td><td>100%</td><td>0%</td><td>0%</td><td>7,00</td></tr>
+<tr><td>CL1 · thật</td><td>86,9%</td><td>12,0%</td><td>1,1%</td><td>0,0%</td><td>5,47</td></tr>
+<tr><td>CL2 · thật</td><td>98,3%</td><td>1,7%</td><td>0,0%</td><td>0,0%</td><td>5,27</td></tr>
+<tr><td>CL1 · siêu</td><td>6,8%</td><td>61,4%</td><td>30,2%</td><td>1,7%</td><td>7,26</td></tr>
+<tr><td>CL2 · siêu</td><td>46,4%</td><td>53,6%</td><td>0%</td><td>0%</td><td>6,51</td></tr>
+</tbody></table></div>
+</section>
+<style>details{color:var(--mute);font-size:14px}summary{cursor:pointer;color:var(--ink)}</style>
+<details><summary>Máy ăn gian thế nào?</summary>
+<p>Phần dưới nói về máy ăn gian thường. Máy không chọn số trước. Nó giữ mọi số còn khớp với các kết quả đã trả lời, rồi mỗi lượt chọn câu trả lời khiến bạn lâu thắng nhất. Vì vậy kết quả nào cũng trung thực với ít nhất một số.</p>
+<p>Chơi hoàn hảo, bạn thắng ở lượt 7. Không có cách nào thắng sớm hơn, kể cả may mắn. Chơi chưa tối ưu có thể phải tới lượt 8, 9 hoặc hơn.</p>
+<p>Bấm "Soi máy" để xem còn bao nhiêu đáp án sau mỗi lượt.</p></details>
+</main>
+<script>
+// Máy "ăn gian": giữ tập đáp án còn khớp, chỉ trả lời sao cho người chơi lâu thắng nhất.
+const CODES=[];for(let x=0;x<10000;x++){const s=String(x).padStart(4,'0');if(new Set(s).size===4)CODES.push(s);}
+const N=CODES.length, WIN=20, F=new Uint8Array(N*N);      // phản hồi = bull*5 + cow
+(()=>{const D=CODES.map(s=>[...s].map(Number));
+  const M=D.map(d=>d.reduce((m,v)=>m|1<<v,0)), P=new Uint8Array(1024);for(let i=1;i<1024;i++)P[i]=P[i>>1]+(i&1);
+  for(let i=0;i<N;i++){const a=D[i];for(let j=0;j<N;j++){const b=D[j];
+    const A=(a[0]===b[0])+(a[1]===b[1])+(a[2]===b[2])+(a[3]===b[3]);F[i*N+j]=A*5+P[M[i]&M[j]]-A;}}})();
+const CAP=[0,1,14,183];                                   // số đáp án tối đa giải được trong d lượt
+function split(S,g){const part={};for(const s of S)(part[F[g*N+s]]||=[]).push(s);return part;}
+// Vét cạn: người chơi giỏi nhất có chắc chắn thắng tập S trong d lượt (d <= 3) không?
+function solvable(S,d){
+  const n=S.length;if(n<=1)return d>=1;if(d<=1||n>CAP[d])return false;if(n===2)return true;
+  const cnt=new Uint16Array(25);
+  for(let g=0;g<N;g++){
+    const row=g*N;cnt.fill(0);let ok=true;
+    for(let i=0;i<n;i++){const f=F[row+S[i]];if(++cnt[f]>CAP[d-1]&&f!==WIN||cnt[f]===n&&f!==WIN){ok=false;break;}}
+    if(!ok)continue;
+    if(d===2)return true;
+    if(Object.entries(split(S,g)).every(([f,c])=>+f===WIN||solvable(c,d-1)))return true;
+  }
+  return false;
+}
+const depth=S=>{for(let d=1;d<=3;d++)if(solvable(S,d))return d;return 4;};   // 4 = "từ 4 trở lên"
+// turn: lượt đang đoán (1,2,...); S: tập đáp án còn lại; first: lần đoán đầu; guess: lần đoán này
+function reply(turn,S,first,guess){
+  const g=CODES.indexOf(guess), part=split(S,g);
+  const options=Object.keys(part).map(Number).filter(f=>f!==WIN);
+  if(!options.length)return{f:WIN,S:part[WIN]};
+  let f;
+  if(turn===1)f=1;                                        // 0A1B
+  else if(turn===2){                                      // đã kiểm chứng cho mọi lần đoán thứ hai
+    const shared=[...guess].filter(c=>first.includes(c)), same=[...guess].filter((c,i)=>first[i]===c).length;
+    f=(shared.length===0||(shared.length===1&&same===1))?2:1;
+  }else{
+    options.sort((a,b)=>part[b].length-part[a].length);
+    let best=0;for(const o of options){const d=depth(part[o]);if(d>best){best=d;f=o;}if(d===4)break;}
+  }
+  return{f,S:part[f]};
+}
+// Hai "người chơi máy". TREE: lượt 2 và 3 của chiến lược 2, tra theo các phản hồi trước đó.
+const TREE={"0":"4567","0,2":"5879","0,3":"5678","0,4":"5674","0,6":"4589","0,7":"4578","0,8":"0456","0,10":"4689","0,11":"0468","0,12":"0147","0,15":"0578","1":"1045","1,0":"2678","1,1":"2654","1,2":"6704","1,3":"4506","1,5":"2465","1,6":"1067","1,7":"1654","1,10":"0647","1,11":"1647","1,15":"1607","2":"1435","2,0":"2067","2,1":"3067","2,2":"3640","2,3":"3671","2,4":"3541","2,5":"1607","2,6":"1264","2,7":"3617","2,8":"1354","2,10":"1506","2,11":"1367","2,12":"1345","2,15":"3467","3":"1435","3,1":"2306","3,2":"3671","3,3":"3051","3,5":"1062","3,6":"1540","3,7":"3215","3,10":"1267","3,11":"1234","3,15":"1035","4":"1230","4,8":"1302","5":"0456","5,0":"7138","5,1":"4713","5,2":"4167","5,3":"1524","5,5":"7158","5,6":"0478","5,7":"0578","5,10":"0578","5,11":"0478","5,12":"0465","5,15":"4758","6":"0145","6,0":"2673","6,1":"6703","6,2":"4621","6,3":"4503","6,5":"0267","6,6":"0617","6,7":"0617","6,8":"0451","6,10":"0264","6,11":"0617","6,12":"0415","6,15":"0245","7":"0245","7,1":"3162","7,2":"6027","7,3":"3520","7,5":"0316","7,6":"0436","7,7":"0152","7,10":"2617","7,11":"0214","7,15":"0215","8":"0134","8,3":"1203","10":"0245","10,0":"6078","10,1":"1653","10,2":"4167","10,3":"4523","10,5":"0367","10,6":"1653","10,7":"2467","10,10":"6175","10,11":"0627","11":"0245","11,1":"1627","11,2":"3156","11,3":"4023","11,5":"0167","11,6":"6721","11,7":"0152","11,10":"0267","11,11":"0253","12":"0214","12,3":"1024","15":"0245","15,1":"6017","15,5":"0167","15,6":"2167","15,7":"0124"};
+const randomPick=S=>CODES[S[Math.random()*S.length|0]];
+function optimalPick(hist,S,sigma){             // sigma: cách đổi tên 10 chữ số để mỗi ván một khác
+  const k=hist.length+1, map=g=>[...g].map(c=>sigma[c]).join('');
+  if(S.length<=2)return CODES[S[0]];
+  if(k===1)return map('0123');
+  if(k<=3)return map(TREE[hist.map(h=>h[1]).join(',')]);
+  const d=7-k, order=[];
+  for(let g=0;g<N;g++){const c=new Array(25).fill(0);for(const s of S)c[F[g*N+s]]++;
+    if(c.some((x,f)=>f!==WIN&&(x>CAP[d]||x===S.length)))continue;
+    order.push([c.reduce((q,x)=>q+x*x,0)*2-c[WIN],g]);}
+  order.sort((a,b)=>a[0]-b[0]);
+  for(const[,g]of order)if(Object.entries(split(S,g)).every(([f,c])=>+f===WIN||solvable(c,d)))return CODES[g];
+  throw new Error('không tìm được nước đi');
+}
+// Máy siêu cấp: lượt 1 trả lời như máy trung thực (bốc ngẫu nhiên một số bí mật), sau đó mới ăn gian.
+const forceMemo=new Map();                 // số lượt ép được nếu người chơi chỉ đoán số khả thi
+function force(S){
+  if(S.length<=2)return S.length;
+  const k=S.join(',');if(forceMemo.has(k))return forceMemo.get(k);
+  let best=99;
+  for(const g of S){let worst=1;const part=split(S,g);
+    for(const f in part){if(+f===WIN)continue;worst=Math.max(worst,1+force(part[f]));if(worst>=best)break;}
+    best=Math.min(best,worst);}
+  forceMemo.set(k,best);return best;
+}
+function superReply(turn,S,hist,guess){
+  const g=CODES.indexOf(guess);
+  if(turn===1){const f=F[g*N+(Math.random()*N|0)];return{f,S:split(S,g)[f]};}
+  const first=hist[0][0];
+  if(hist[0][1]===1)return reply(turn,S,first,guess);          // đã ra 0A1B: dùng máy đã kiểm chứng
+  let T=CODES.map((_,i)=>i), consistent=true;                  // người chơi có chỉ đoán số khả thi không?
+  for(const[h,f]of hist){const i=CODES.indexOf(h);consistent&&=T.includes(i);T=T.filter(s=>F[i*N+s]===f);}
+  const part=split(S,g), options=Object.keys(part).map(Number).filter(f=>f!==WIN);
+  if(consistent&&S.includes(g)&&S.length<=30&&options.length){ // giăng bẫy loại từng số một
+    let f,best=-1;for(const o of options){const v=force(part[o])*1000+depth(part[o])*100+part[o].length;if(v>best){best=v;f=o;}}
+    return{f,S:part[f]};
+  }
+  return reply(Math.max(turn,3),S,first,guess);
+}
+const $=id=>document.getElementById(id);
+let st={h:[],peek:false,secret:null}, cur='', S=[], busy=true, timer=null, sel=-1;   // sel: lượt đang xem lại
+//   // timer != null: máy đang tự chơi
+const save=()=>{try{localStorage.setItem('bc-evil',JSON.stringify(st))}catch(e){}};
+const won=()=>st.h.length&&st.h[st.h.length-1][1]===WIN;
+const over=()=>won()||st.secret!==null;
+const locked=()=>busy||over()||timer!==null;
+const answer=(turn,S,first,g)=>st.ex?superReply(turn,S,st.h,g):reply(turn,S,first,g);   // st.ex: máy siêu cấp
+const absent=set=>[...'0123456789'].filter(d=>!set.some(s=>CODES[s].includes(d)));
+const fmt=f=>`<span class="a">${f/5|0}A</span> <span class="b">${f%5}B</span>`;
+function recount(){
+  S=CODES.map((_,i)=>i);
+  return st.h.map(([g,f])=>{const i=CODES.indexOf(g), dead=absent(S), probe=!S.includes(i);const before=S;S=S.filter(s=>F[i*N+s]===f);return{n:S.length,dead,probe,before,after:S};});
+}
+// Xem lại một lượt: chữ số nào bị loại, chắc chắn có, và mỗi vị trí còn khả năng nào
+function stat(set){
+  const cnt=Array(10).fill(0), pos=[0,1,2,3].map(()=>Array(10).fill(false));
+  for(const s of set){const c=CODES[s];for(let p=0;p<4;p++){cnt[+c[p]]++;pos[p][+c[p]]=true;}}
+  return{st:cnt.map(x=>x===0?'out':x===set.length?'in':'?'),pos};
+}
+function review(i,c,g,f){
+  const a=stat(c.before), b=stat(c.after), A=f/5|0, B=f%5, D=[0,1,2,3,4,5,6,7,8,9];
+  const gone=D.filter(d=>a.st[d]!=='out'&&b.st[d]==='out'), sure=D.filter(d=>a.st[d]!=='in'&&b.st[d]==='in');
+  const known=[0,1,2,3].filter(p=>a.pos[p].filter(Boolean).length>1&&b.pos[p].filter(Boolean).length===1).map(p=>`vị trí ${p+1} là ${b.pos[p].indexOf(true)}`);
+  const L=[];
+  L.push(`Lượt ${i+1}: đoán <b>${g}</b> được <span class="a">${A}A</span> <span class="b">${B}B</span>. Còn <b>${c.after.length}</b> đáp án (trước đó ${c.before.length}).`);
+  L.push(A+B===0?'Không chữ số nào của lần đoán có trong số bí mật.':`Trong 4 chữ số vừa đoán, có đúng <b>${A+B}</b> chữ số nằm trong số bí mật, ${A?`${A} chữ số đúng chỗ.`:'không chữ số nào đúng chỗ.'}`);
+  if(A===0&&B>0)L.push('Vì không chữ số nào đúng chỗ, mỗi chữ số vừa đoán bị loại khỏi vị trí đã đặt (✕ trong bảng).');
+  L.push(gone.length?`Loại hẳn chữ số: <b>${gone.join(' ')}</b>.`:'Chưa loại hẳn thêm chữ số nào.');
+  if(sure.length)L.push(`Chắc chắn có mặt: <b>${sure.join(' ')}</b>.`);
+  if(known.length)L.push(`Đã xác định: <b>${known.join(', ')}</b>.`);
+  if(c.probe&&f!==WIN)L.push('Lượt này đoán một số đã biết là sai, chỉ để lấy thông tin.');
+  if(f===WIN)L.push('Trúng! Máy hết đường lui.');
+  else if(c.after.length<=24)L.push(`Các số còn khớp: ${c.after.map(s=>CODES[s]).join(' ')}.`);
+  const cell=(cls,t)=>`<span class="${cls}">${t}</span>`;
+  let grid=cell('l','')+D.map(d=>cell('h',d)).join('')+cell('l','Có mặt')
+    +D.map(d=>{const s=b.st[d],ch=a.st[d]!==s;return cell((s==='in'?'in':s==='out'?(ch?'nw':'x'):'p')+(ch?' new':''),s==='in'?'✓':s==='out'?'✕':'?');}).join('');
+  for(let p=0;p<4;p++)grid+=cell('l','Vị trí '+(p+1))+D.map(d=>{
+    const g1=g[p]==+d||g[p]===String(d)?' g':'';
+    return cell((b.pos[p][d]?'p':a.pos[p][d]?'nw':'x')+g1,b.pos[p][d]?'•':a.pos[p][d]?'✕':'·');}).join('');
+  return `${L.map(x=>`<p>${x}</p>`).join('')}<div class="gr" role="img" aria-label="Bảng chữ số theo vị trí sau lượt ${i+1}">${grid}</div><p class="lg">• còn có thể · ✕ vừa bị loại · ✓ chắc chắn có · khung xanh: chữ số bạn đã đặt ở vị trí đó. Tính trên mọi số còn khớp tới hết lượt này.</p>`;
+}
+function toggle(i,kb){sel=sel===i?-1:i;draw();if(kb)$('rows').querySelector(`tr[data-i="${i}"]`)?.focus();}
+$('rows').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(tr)toggle(+tr.dataset.i);};
+function draw(){
+  const counts=recount();
+  $('rows').innerHTML=st.h.length?st.h.map(([g,f],i)=>`<tr data-i="${i}" tabindex="0" role="button" aria-expanded="${i===sel}" class="${i===6?'seven':''} ${i===sel?'sel':''}"><td>${i+1}</td><td class="g">${st.peek?[...g].map(d=>counts[i].dead.includes(d)?`<s>${d}</s>`:d).join(''):g}${st.peek&&counts[i].probe?'<small>dò</small>':''}</td><td>${fmt(f)}</td>${st.peek?`<td class="n">${counts[i].n}</td>`:''}</tr>${i===sel?`<tr class="rv"><td colspan="${st.peek?4:3}">${review(i,counts[i],g,f)}</td></tr>`:''}`).join(''):`<tr><td colspan="${st.peek?4:3}" style="color:var(--mute)">Chưa có lượt nào. Máy đang giữ 5040 đáp án.</td></tr>`;
+  $('hint').hidden=!st.h.length;$('nh').hidden=!st.peek;$('peek').setAttribute('aria-pressed',st.peek);$('peek').textContent=st.peek?'Ngừng soi':'Soi máy';
+  [...$('slots').children].forEach((e,i)=>e.textContent=cur[i]||'');
+  [...$('pad').children].forEach((b,i)=>b.disabled=locked()||cur.length===4||cur.includes(String(i)));
+  $('go').disabled=locked()||cur.length!==4;$('del').disabled=locked()||!cur;
+  $('give').disabled=locked()||!st.h.length;
+  $('m0').setAttribute('aria-pressed',!st.ex);$('m1').setAttribute('aria-pressed',!!st.ex);
+  $('m0').disabled=$('m1').disabled=busy;
+  $('s1').disabled=$('s2').disabled=busy||timer!==null;
+  const dead=absent(S), sure=[...'0123456789'].filter(d=>S.every(s=>CODES[s].includes(d)));
+  $('digits').textContent=st.peek&&st.h.length?`Đã loại: ${dead.join(' ')||'chưa có'}. Chắc chắn có: ${sure.join(' ')||'chưa có'}.`:'';
+  const t=st.h.length;
+  $('msg').textContent=busy?'Máy đang tính…':won()?`${st.by||'Bạn'} thắng ở lượt ${t}! `+(st.ex?'':t===7?'Đó là kết quả tốt nhất có thể.':'Chơi tối ưu chỉ cần 7 lượt.')
+    :timer!==null?`${st.by} đang đấu, lượt ${t+1}…`
+    :st.secret!==null?`Một đáp án khớp mọi kết quả là ${st.secret}. Lúc này còn ${S.length} số khớp.`
+    :t===0?'Lượt 1. Mời bạn đoán.':`Lượt ${t+1}. `+(st.ex?'Máy đang tính kế.':t<6?'Máy vẫn còn đường lui.':t===6?'Đây là lượt sớm nhất có thể thắng.':'Máy vẫn đang bám trụ.');
+}
+function type(d){if(locked()||cur.length===4||cur.includes(d))return;cur+=d;draw();}
+function del(){if(locked())return;cur=cur.slice(0,-1);draw();}
+function go(){
+  if(locked()||cur.length!==4)return;busy=true;draw();
+  setTimeout(()=>{const g=cur,r=answer(st.h.length+1,S,st.h.length?st.h[0][0]:g,g);st.h.push([g,r.f]);cur='';busy=false;save();draw();},30);
+}
+for(let i=0;i<10;i++){const b=document.createElement('button');b.textContent=i;b.id='d'+i;b.onclick=()=>type(String(i));$('pad').append(b);}
+$('del').onclick=del;$('go').onclick=go;
+$('peek').onclick=()=>{st.peek=!st.peek;save();draw();};
+$('give').onclick=()=>{if(locked())return;st.secret=CODES[S[Math.random()*S.length|0]];cur='';save();draw();};
+$('new').onclick=()=>{if(busy)return;clearTimeout(timer);timer=null;sel=-1;st={h:[],peek:st.peek,secret:null,ex:st.ex};cur='';save();draw();};
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey)return;const row=e.target.closest&&e.target.closest('tr[data-i]');if(row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle(+row.dataset.i,true);return;}if(/^\d$/.test(e.key))type(e.key);else if(e.key==='Backspace')del();else if(e.key==='Enter'&&e.target.tagName!=='BUTTON'&&e.target.tagName!=='SUMMARY')go();});
+function watch(kind){
+  if(busy||timer!==null)return;
+  const sigma=[...'0123456789'];for(let i=9;i>0;i--){const j=Math.random()*(i+1)|0;[sigma[i],sigma[j]]=[sigma[j],sigma[i]];}
+  sel=-1;st={h:[],peek:true,secret:null,ex:st.ex,by:'Chiến lược '+kind};cur='';
+  const step=()=>{
+    recount();
+    const g=kind===1?(st.h.length?randomPick(S):CODES[Math.random()*N|0]):optimalPick(st.h,S,sigma), r=answer(st.h.length+1,S,st.h.length?st.h[0][0]:g,g);
+    st.h.push([g,r.f]);save();
+    timer=r.f===WIN?null:setTimeout(step,900);draw();
+  };
+  timer=setTimeout(step,300);draw();$('msg').scrollIntoView({block:'center',behavior:'smooth'});
+}
+const machine=ex=>{if(busy||!!st.ex===ex)return;clearTimeout(timer);timer=null;sel=-1;st={h:[],peek:st.peek,secret:null,ex};cur='';save();draw();};
+$('m0').onclick=()=>machine(false);$('m1').onclick=()=>machine(true);
+$('s1').onclick=()=>watch(1);$('s2').onclick=()=>watch(2);
+function start(data){
+  if(data&&data.h)st=data;else try{st=JSON.parse(localStorage.getItem('bc-evil'))||st}catch(e){}
+  busy=false;draw();
+}
+window.claude?.hot?.snapshot(()=>st);
+setTimeout(()=>window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data),30);
+</script>
+</body>
+</html>
