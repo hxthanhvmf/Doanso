@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Đoán Số (cheat)</title>
-<meta name="claude:search" content="Trò đoán số Bulls & Cows (1A2B, Mastermind chữ số) gồm ba chế độ: máy ăn gian kéo người chơi đến ít nhất lượt 7, máy siêu cấp trả lời ngẫu nhiên ở lượt đầu rồi mới ăn gian, và máy thật thà chọn ngẫu nhiên đáp án từ đầu. Người chơi nhập 4 chữ số khác nhau, xem số Bull và Cow.">
+<meta name="claude:search" content="Trò đoán số Bulls & Cows (1A2B, Mastermind chữ số) trong đó máy không chốt đáp án mà trả lời linh hoạt để kéo người chơi đến ít nhất lượt 7. Người chơi nhập 4 chữ số khác nhau, xem số Bull và Cow. Evil / adversarial Bulls and Cows, giống Absurdle. Có thêm chế độ máy siêu cấp trả lời ngẫu nhiên ở lượt đầu và máy thật thà chọn ngẫu nhiên đáp án từ đầu. Bấm vào từng lượt để xem lại chữ số nào bị loại hoặc chắc chắn có.">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600&family=Bricolage+Grotesque:wght@700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
 /* sổ ghi điểm một cột: lịch sử ở trên, bàn phím ở dưới */
@@ -40,6 +40,16 @@ td.g{font-size:22px;letter-spacing:.3em;font-weight:700}
 .a{color:var(--bull);font-weight:700}.b{color:var(--cow);font-weight:700}
 tr.seven td{border-top:3px solid var(--accent)}
 .n{color:var(--mute);text-align:right}
+tr[data-i]{cursor:pointer}tr[data-i]:hover td,tr.sel td{background:var(--bg)}
+tr[data-i]:focus-visible{outline:3px solid var(--cow);outline-offset:-3px}
+tr.rv td{font:14px/1.5 "Be Vietnam Pro",system-ui,sans-serif;padding:10px;border-bottom:3px solid var(--accent)}
+.rv p{margin:0 0 6px}.rv .lg{font-size:12px;color:var(--mute)}
+.gr{display:grid;grid-template-columns:54px repeat(10,1fr);gap:2px;margin:8px 0;font:13px "JetBrains Mono",monospace;text-align:center}
+.gr>span{padding:3px 0;border-radius:4px;border:1px solid transparent}
+.gr .h{color:var(--mute);font-weight:700}.gr .l{text-align:left;font:12px "Be Vietnam Pro",sans-serif;color:var(--mute);padding:4px 0 0 2px}
+.gr .x{color:var(--mute);opacity:.5}.gr .nw{color:var(--bull);font-weight:700}.gr .in{color:var(--accent);font-weight:700}
+.gr .new{background:var(--card);box-shadow:0 0 0 2px var(--accent)}.gr .g{border-color:var(--cow)}
+#hint{margin:-6px 0 0;font-size:13px;color:var(--mute)}
 s{color:var(--mute)}small{font:12px "Be Vietnam Pro",sans-serif;letter-spacing:0;color:var(--mute);margin-left:4px}
 #digits{margin:-6px 0 0;font-size:14px;color:var(--mute)}
 </style>
@@ -53,6 +63,7 @@ s{color:var(--mute)}small{font:12px "Be Vietnam Pro",sans-serif;letter-spacing:0
 .row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
 #go{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
 </style>
+<p id="hint" hidden>Bấm vào một lượt để xem lượt đó loại hay xác nhận chữ số nào.</p>
 <p id="digits"></p>
 <p id="msg" role="status">Đang xáo bài…</p>
 <div class="slots" id="slots" aria-label="Số đang nhập"><span></span><span></span><span></span><span></span></div>
@@ -177,8 +188,8 @@ function honestReply(S,guess){
   return{f,S:S.filter(s=>F[g*N+s]===f)};
 }
 const $=id=>document.getElementById(id);
-let st={h:[],peek:false,secret:null,mode:0,ex:false,ans:null}, cur='', S=[], busy=true, timer=null;   // timer != null: máy đang tự chơi
-const getMode=()=>st.mode??(st.ex?1:0);     // 0: ăn gian, 1: siêu cấp, 2: thật thà
+let st={h:[],peek:false,secret:null,mode:0,ex:false,ans:null}, cur='', S=[], busy=true, timer=null, sel=-1;   // sel: lượt đang xem lại; timer != null: máy đang tự chơi
+const getMode=()=>st.mode??(st.ex?1:0);                   // 0: ăn gian, 1: siêu cấp, 2: thật thà
 const save=()=>{try{localStorage.setItem('bc-evil',JSON.stringify(st))}catch(e){}};
 const won=()=>st.h.length&&st.h[st.h.length-1][1]===WIN;
 const over=()=>won()||st.secret!==null;
@@ -191,12 +202,43 @@ const absent=set=>[...'0123456789'].filter(d=>!set.some(s=>CODES[s].includes(d))
 const fmt=f=>`<span class="a">${f/5|0}A</span> <span class="b">${f%5}B</span>`;
 function recount(){
   S=CODES.map((_,i)=>i);
-  return st.h.map(([g,f])=>{const i=CODES.indexOf(g), dead=absent(S), probe=!S.includes(i);S=S.filter(s=>F[i*N+s]===f);return{n:S.length,dead,probe};});
+  return st.h.map(([g,f])=>{const i=CODES.indexOf(g), dead=absent(S), probe=!S.includes(i);const before=S;S=S.filter(s=>F[i*N+s]===f);return{n:S.length,dead,probe,before,after:S};});
 }
+// Xem lại một lượt: chữ số nào bị loại, chắc chắn có, và mỗi vị trí còn khả năng nào
+function stat(set){
+  const cnt=Array(10).fill(0), pos=[0,1,2,3].map(()=>Array(10).fill(false));
+  for(const s of set){const c=CODES[s];for(let p=0;p<4;p++){cnt[+c[p]]++;pos[p][+c[p]]=true;}}
+  return{st:cnt.map(x=>x===0?'out':x===set.length?'in':'?'),pos};
+}
+function review(i,c,g,f){
+  const a=stat(c.before), b=stat(c.after), A=f/5|0, B=f%5, D=[0,1,2,3,4,5,6,7,8,9];
+  const gone=D.filter(d=>a.st[d]!=='out'&&b.st[d]==='out'), sure=D.filter(d=>a.st[d]!=='in'&&b.st[d]==='in');
+  const known=[0,1,2,3].filter(p=>a.pos[p].filter(Boolean).length>1&&b.pos[p].filter(Boolean).length===1).map(p=>`vị trí ${p+1} là ${b.pos[p].indexOf(true)}`);
+  const L=[];
+  L.push(`Lượt ${i+1}: đoán <b>${g}</b> được <span class="a">${A}A</span> <span class="b">${B}B</span>. Còn <b>${c.after.length}</b> đáp án (trước đó ${c.before.length}).`);
+  L.push(A+B===0?'Không chữ số nào của lần đoán có trong số bí mật.':`Trong 4 chữ số vừa đoán, có đúng <b>${A+B}</b> chữ số nằm trong số bí mật, ${A?`${A} chữ số đúng chỗ.`:'không chữ số nào đúng chỗ.'}`);
+  if(A===0&&B>0)L.push('Vì không chữ số nào đúng chỗ, mỗi chữ số vừa đoán bị loại khỏi vị trí đã đặt (✕ trong bảng).');
+  L.push(gone.length?`Loại hẳn chữ số: <b>${gone.join(' ')}</b>.`:'Chưa loại hẳn thêm chữ số nào.');
+  if(sure.length)L.push(`Chắc chắn có mặt: <b>${sure.join(' ')}</b>.`);
+  if(known.length)L.push(`Đã xác định: <b>${known.join(', ')}</b>.`);
+  if(c.probe&&f!==WIN)L.push('Lượt này đoán một số đã biết là sai, chỉ để lấy thông tin.');
+  if(f===WIN)L.push(getMode()===2?'Trúng! Đúng đáp án máy đã chốt từ đầu.':'Trúng! Máy hết đường lui.');
+  else if(c.after.length<=24)L.push(`Các số còn khớp: ${c.after.map(s=>CODES[s]).join(' ')}.`);
+  const cell=(cls,t)=>`<span class="${cls}">${t}</span>`;
+  let grid=cell('l','')+D.map(d=>cell('h',d)).join('')+cell('l','Có mặt')
+    +D.map(d=>{const s=b.st[d],ch=a.st[d]!==s;return cell((s==='in'?'in':s==='out'?(ch?'nw':'x'):'p')+(ch?' new':''),s==='in'?'✓':s==='out'?'✕':'?');}).join('');
+  for(let p=0;p<4;p++)grid+=cell('l','Vị trí '+(p+1))+D.map(d=>{
+    const g1=g[p]==+d||g[p]===String(d)?' g':'';
+    return cell((b.pos[p][d]?'p':a.pos[p][d]?'nw':'x')+g1,b.pos[p][d]?'•':a.pos[p][d]?'✕':'·');}).join('');
+  return `${L.map(x=>`<p>${x}</p>`).join('')}<div class="gr" role="img" aria-label="Bảng chữ số theo vị trí sau lượt ${i+1}">${grid}</div><p class="lg">• còn có thể · ✕ vừa bị loại · ✓ chắc chắn có · khung xanh: chữ số bạn đã đặt ở vị trí đó. Tính trên mọi số còn khớp tới hết lượt này.</p>`;
+}
+function toggle(i,kb){sel=sel===i?-1:i;draw();if(kb)$('rows').querySelector(`tr[data-i="${i}"]`)?.focus();}
+$('rows').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(tr)toggle(+tr.dataset.i);};
 function draw(){
   const counts=recount(), m=getMode();
-  $('rows').innerHTML=st.h.length?st.h.map(([g,f],i)=>`<tr class="${i===6?'seven':''}"><td>${i+1}</td><td class="g">${st.peek?[...g].map(d=>counts[i].dead.includes(d)?`<s>${d}</s>`:d).join(''):g}${st.peek&&counts[i].probe?'<small>dò</small>':''}</td><td>${fmt(f)}</td>${st.peek?`<td class="n">${counts[i].n}</td>`:''}</tr>`).join(''):`<tr><td colspan="${st.peek?4:3}" style="color:var(--mute)">Chưa có lượt nào. ${m===2?'Máy đã chốt 1 trong 5040 đáp án.':'Máy đang giữ 5040 đáp án.'}</td></tr>`;
-  $('nh').hidden=!st.peek;$('peek').setAttribute('aria-pressed',st.peek);$('peek').textContent=st.peek?'Ngừng soi':'Soi máy';
+  if(sel>=st.h.length)sel=-1;
+  $('rows').innerHTML=st.h.length?st.h.map(([g,f],i)=>`<tr data-i="${i}" tabindex="0" role="button" aria-expanded="${i===sel}" class="${i===6?'seven':''} ${i===sel?'sel':''}"><td>${i+1}</td><td class="g">${st.peek?[...g].map(d=>counts[i].dead.includes(d)?`<s>${d}</s>`:d).join(''):g}${st.peek&&counts[i].probe?'<small>dò</small>':''}</td><td>${fmt(f)}</td>${st.peek?`<td class="n">${counts[i].n}</td>`:''}</tr>${i===sel?`<tr class="rv"><td colspan="${st.peek?4:3}">${review(i,counts[i],g,f)}</td></tr>`:''}`).join(''):`<tr><td colspan="${st.peek?4:3}" style="color:var(--mute)">Chưa có lượt nào. ${m===2?'Máy đã chốt 1 trong 5040 đáp án.':'Máy đang giữ 5040 đáp án.'}</td></tr>`;
+  $('hint').hidden=!st.h.length;$('nh').hidden=!st.peek;$('peek').setAttribute('aria-pressed',st.peek);$('peek').textContent=st.peek?'Ngừng soi':'Soi máy';
   [...$('slots').children].forEach((e,i)=>e.textContent=cur[i]||'');
   [...$('pad').children].forEach((b,i)=>b.disabled=locked()||cur.length===4||cur.includes(String(i)));
   $('go').disabled=locked()||cur.length!==4;$('del').disabled=locked()||!cur;
@@ -222,13 +264,13 @@ for(let i=0;i<10;i++){const b=document.createElement('button');b.textContent=i;b
 $('del').onclick=del;$('go').onclick=go;
 $('peek').onclick=()=>{st.peek=!st.peek;save();draw();};
 $('give').onclick=()=>{if(locked())return;st.secret=getMode()===2&&st.ans?st.ans:CODES[S[Math.random()*S.length|0]];cur='';save();draw();};
-$('new').onclick=()=>{if(busy)return;clearTimeout(timer);timer=null;const m=getMode();st={h:[],peek:st.peek,secret:null,mode:m,ex:m===1,ans:m===2?randCode():null};cur='';save();draw();};
-addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey)return;if(/^\d$/.test(e.key))type(e.key);else if(e.key==='Backspace')del();else if(e.key==='Enter'&&e.target.tagName!=='BUTTON'&&e.target.tagName!=='SUMMARY')go();});
+$('new').onclick=()=>{if(busy)return;clearTimeout(timer);timer=null;sel=-1;const m=getMode();st={h:[],peek:st.peek,secret:null,mode:m,ex:m===1,ans:m===2?randCode():null};cur='';save();draw();};
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey)return;const row=e.target.closest&&e.target.closest('tr[data-i]');if(row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle(+row.dataset.i,true);return;}if(/^\d$/.test(e.key))type(e.key);else if(e.key==='Backspace')del();else if(e.key==='Enter'&&e.target.tagName!=='BUTTON'&&e.target.tagName!=='SUMMARY')go();});
 function watch(kind){
   if(busy||timer!==null)return;
   const m=getMode();
   const sigma=[...'0123456789'];for(let i=9;i>0;i--){const j=Math.random()*(i+1)|0;[sigma[i],sigma[j]]=[sigma[j],sigma[i]];}
-  st={h:[],peek:true,secret:null,mode:m,ex:m===1,ans:m===2?randCode():null,by:'Chiến lược '+kind};cur='';
+  sel=-1;st={h:[],peek:true,secret:null,mode:m,ex:m===1,ans:m===2?randCode():null,by:'Chiến lược '+kind};cur='';
   const step=()=>{
     recount();
     const g=kind===1?(st.h.length?randomPick(S):randCode()):optimalPick(st.h,S,sigma), r=answer(st.h.length+1,S,st.h.length?st.h[0][0]:g,g);
@@ -237,7 +279,7 @@ function watch(kind){
   };
   timer=setTimeout(step,300);draw();$('msg').scrollIntoView({block:'center',behavior:'smooth'});
 }
-const machine=m=>{if(busy||getMode()===m)return;clearTimeout(timer);timer=null;st={h:[],peek:st.peek,secret:null,mode:m,ex:m===1,ans:m===2?randCode():null};cur='';save();draw();};
+const machine=m=>{if(busy||getMode()===m)return;clearTimeout(timer);timer=null;sel=-1;st={h:[],peek:st.peek,secret:null,mode:m,ex:m===1,ans:m===2?randCode():null};cur='';save();draw();};
 $('m0').onclick=()=>machine(0);$('m1').onclick=()=>machine(1);$('m2').onclick=()=>machine(2);
 $('s1').onclick=()=>watch(1);$('s2').onclick=()=>watch(2);
 function start(data){
