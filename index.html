@@ -322,11 +322,50 @@ function ruleSums(dom,G,log){
   }
   return false;
 }
+// ----- Chia nhóm không giao nhau: mỗi lượt đoán là một nhóm với số chữ số có mặt đã biết -----
+function ruleGroups(dom,G,log){
+  const PRE=d=>!(dom[d]&ABS), ABSD=d=>!(dom[d]&POS);
+  const known=[];for(let d=0;d<10;d++)if(PRE(d))known.push(d);
+  const und=[];for(let d=0;d<10;d++)if(!PRE(d)&&!ABSD(d))und.push(d);
+  // mỗi lượt -> nhóm các chữ số chưa rõ trong lượt, cần bao nhiêu chữ số có mặt trong nhóm đó
+  const grp=G.map(g=>{const set=g.d.filter(d=>und.includes(d)),sure=g.d.filter(PRE).length;
+    return{g,set,need:g.A+g.B-sure,mask:set.reduce((m,d)=>m|1<<d,0)};}).filter(x=>x.set.length);
+  const n=grp.length;if(n<2||n>12)return false;
+  const total=4-known.length;
+  const tag=g=>`lượt ${g.k} (<b>${g.s}</b>, ${g.A}A${g.B}B)`;
+  const mk=(pick)=>{
+    const used=pick.reduce((m,x)=>m|x.mask,0),sum=pick.reduce((s,x)=>s+x.need,0);
+    const rest=und.filter(d=>!(used>>d&1)),req=total-sum;
+    return{pick,sum,rest,req};
+  };
+  let best=null;
+  const dfs=(i,pick,used)=>{
+    if(i===n){if(pick.length<2)return;const r=mk(pick);
+      if(r.req<0||r.req>r.rest.length||(r.rest.length&&(r.req===0||r.req===r.rest.length))){
+        if(!best||pick.length<best.pick.length||(pick.length===best.pick.length&&r.rest.length<best.rest.length))best=r;}
+      return;}
+    const x=grp[i];
+    if(!(used&x.mask))dfs(i+1,pick.concat(x),used|x.mask);
+    dfs(i+1,pick,used);
+  };
+  dfs(0,[],0);
+  if(!best)return false;
+  const{pick,sum,rest,req}=best;
+  const desc=pick.map(x=>`${tag(x.g)} còn ${x.need} chữ số có mặt trong ${listD(x.set)}`).join('; ');
+  const intro=`${pick.length} nhóm không giao nhau: ${desc} → cộng lại ${sum} chữ số`+(known.length?`, cùng ${known.length} chữ số đã chắc chắn có mặt (${listD(known)})`:'');
+  const left=4-known.length-sum;
+  if(req<0||req>rest.length)throw new Contra(`${intro}; số bí mật có 4 chữ số nên ${rest.length?`${rest.length} chữ số còn lại (${listD(rest)}) phải có ${left}`:'phần còn lại phải có '+left} chữ số có mặt, điều này không thể`);
+  const a=dom.slice();
+  if(req===0){for(const d of rest)dom[d]=ABS;}
+  else{for(const d of rest)dom[d]&=POS;}
+  log.push({t:'rule',why:`${intro}; số bí mật có 4 chữ số nên `+(req===0?`${rest.length>1?'các chữ số':'chữ số'} còn lại (${listD(rest)}) vắng mặt`:`${rest.length>1?'các chữ số':'chữ số'} còn lại (${listD(rest)}) có mặt`),fx:effects(a,dom)});
+  return true;
+}
 function propagate(dom,G,log){
   for(let it=0;it<300;it++){
     let ch=false;
     for(const g of G)if(ruleGuess(dom,g,log)){ch=true;break;}
-    if(!ch)ch=ruleSums(dom,G,log)||ruleFixed(dom,G,log)||ruleHidden(dom,G,log)||rulePresence(dom,G,log);
+    if(!ch)ch=ruleSums(dom,G,log)||ruleGroups(dom,G,log)||ruleFixed(dom,G,log)||ruleHidden(dom,G,log)||rulePresence(dom,G,log);
     if(!ch)return;
   }
 }
