@@ -274,11 +274,59 @@ function ruleGuess(dom,g,log){        // đếm A / B / vắng mặt của một
   }
   return false;
 }
+// ----- So sánh các lượt với nhau: các biến 0/1 cộng trừ nhau -----
+// Biến {d}: chữ số d có mặt. Biến {d,p}: chữ số d ở vị trí p. Phương trình: tổng(pos) - tổng(neg) = T.
+const vlo=(dom,v)=>v.p===undefined?(dom[v.d]&ABS?0:1):(dom[v.d]===1<<v.p?1:0);
+const vhi=(dom,v)=>v.p===undefined?(dom[v.d]&POS?1:0):(dom[v.d]>>v.p&1);
+function vset(dom,v,val){if(v.p===undefined)dom[v.d]&=val?POS:ABS;else dom[v.d]=val?1<<v.p:dom[v.d]&~(1<<v.p);}
+const gtag=g=>`lượt ${g.k} (<b>${g.s}</b>, ${g.A}A${g.B}B)`;
+const cmpText=T=>T>0?`nhiều hơn ${T}`:T<0?`ít hơn ${-T}`:'bằng nhau';
+function equations(G){
+  if(G._eq&&G._eq.n===G.length)return G._eq.list;
+  const list=[],X=d=>({d}),Y=([d,p])=>({d,p}),all=[0,1,2,3,4,5,6,7,8,9];
+  for(let i=0;i<G.length;i++){
+    const a=G[i],Pa=a.A+a.B,out=all.filter(d=>!a.d.includes(d));
+    list.push({pos:out.map(X),neg:[],T:4-Pa,head:`ngoài ${gtag(a)}`,
+      why:`${gtag(a)} có ${Pa} chữ số có mặt, mà số bí mật có 4 chữ số, nên trong ${out.length} chữ số còn lại (${listD(out)}) có đúng ${4-Pa} chữ số có mặt`});
+    for(let j=i+1;j<G.length;j++){
+      const b=G[j],Pb=b.A+b.B,oa=a.d.filter(d=>!b.d.includes(d)),ob=b.d.filter(d=>!a.d.includes(d));
+      if(oa.length){
+        const head=`so sánh ${gtag(a)} và ${gtag(b)}`;
+        list.push({pos:oa.map(X),neg:ob.map(X),T:Pa-Pb,head,
+          why:oa.length===1?`So sánh ${gtag(a)} và ${gtag(b)}: chỉ khác nhau ở chỗ ${BD(oa[0])} thay cho ${BD(ob[0])}; lượt ${a.k} có ${Pa} chữ số có mặt, lượt ${b.k} có ${Pb}`
+          :`So sánh ${gtag(a)} và ${gtag(b)}: phần chung triệt tiêu; số chữ số có mặt trong ${listD(oa)} (chỉ ở lượt ${a.k}) ${cmpText(Pa-Pb)} số trong ${listD(ob)} (chỉ ở lượt ${b.k})`});
+      }
+      const ya=a.d.map((d,p)=>[d,p]).filter(([d,p])=>b.d[p]!==d),yb=b.d.map((d,p)=>[d,p]).filter(([d,p])=>a.d[p]!==d);
+      if(ya.length){
+        const lab=l=>l.map(([d,p])=>`${BD(d)} ở vị trí ${p+1}`).join(', ');
+        list.push({pos:ya.map(Y),neg:yb.map(Y),T:a.A-b.A,head:`so sánh đúng chỗ của ${gtag(a)} và ${gtag(b)}`,
+          why:`So sánh đúng chỗ của ${gtag(a)} và ${gtag(b)}: các vị trí giống nhau triệt tiêu; số chữ số đúng chỗ trong (${lab(ya)}) ${cmpText(a.A-b.A)} số trong (${lab(yb)})`});
+      }
+    }
+  }
+  G._eq={n:G.length,list};return list;
+}
+function ruleSums(dom,G,log){
+  for(const eq of equations(G)){
+    const{pos,neg,T}=eq;
+    const sumLo=pos.reduce((s,v)=>s+vlo(dom,v),0)-neg.reduce((s,v)=>s+vhi(dom,v),0);
+    const sumHi=pos.reduce((s,v)=>s+vhi(dom,v),0)-neg.reduce((s,v)=>s+vlo(dom,v),0);
+    if(T<sumLo||T>sumHi)throw new Contra(`khi ${eq.head}, giá trị cần là ${T} nhưng các khả năng còn lại chỉ cho từ ${sumLo} đến ${sumHi}`);
+    const a=dom.slice();let ch=false;
+    const apply=(v,L,H)=>{const lo=vlo(dom,v),hi=vhi(dom,v),nl=Math.max(lo,L),nh=Math.min(hi,H);
+      if(nl>nh)throw new Contra(`khi ${eq.head}, giá trị cần là ${T} nhưng các khả năng còn lại chỉ cho từ ${sumLo} đến ${sumHi}`);
+      if(nl===1&&lo===0){vset(dom,v,1);ch=true;}else if(nh===0&&hi===1){vset(dom,v,0);ch=true;}};
+    for(const v of pos)apply(v,T-(sumHi-vhi(dom,v)),T-(sumLo-vlo(dom,v)));
+    for(const v of neg)apply(v,sumLo+vhi(dom,v)-T,sumHi+vlo(dom,v)-T);
+    if(ch){log.push({t:'rule',why:eq.why,fx:effects(a,dom)});return true;}
+  }
+  return false;
+}
 function propagate(dom,G,log){
   for(let it=0;it<300;it++){
     let ch=false;
     for(const g of G)if(ruleGuess(dom,g,log)){ch=true;break;}
-    if(!ch)ch=ruleFixed(dom,G,log)||ruleHidden(dom,G,log)||rulePresence(dom,G,log);
+    if(!ch)ch=ruleSums(dom,G,log)||ruleFixed(dom,G,log)||ruleHidden(dom,G,log)||rulePresence(dom,G,log);
     if(!ch)return;
   }
 }
