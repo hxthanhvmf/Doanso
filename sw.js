@@ -1,5 +1,5 @@
 // Chạy offline: lưu các tệp của trò chơi, mở từ bộ nhớ trước rồi cập nhật ngầm khi có mạng.
-const CACHE='doanso-v41';
+const CACHE='doanso-v42';
 const FILES=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
