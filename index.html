@@ -221,7 +221,7 @@ function review(i,c,g,f){
   const gone=D.filter(d=>a.st[d]!=='out'&&b.st[d]==='out'), sure=D.filter(d=>a.st[d]!=='in'&&b.st[d]==='in');
   const known=[0,1,2,3].filter(p=>a.pos[p].filter(Boolean).length>1&&b.pos[p].filter(Boolean).length===1).map(p=>`vị trí ${p+1} là ${b.pos[p].indexOf(true)}`);
   const L=[];
-  L.push(`Lượt ${i+1}: đoán <b>${g}</b> được <span class="a">${A}A</span> <span class="b">${B}B</span>. Còn <b>${c.after.length}</b> đáp án (trước đó ${c.before.length}).`);
+  L.push(`Lượt ${i+1}: đoán <b>${g}</b> được <span class="a">${A}A</span> <span class="b">${B}B</span>. Còn <b>${f===WIN?0:c.after.length}</b> đáp án (trước đó ${c.before.length}).`);
   L.push(A+B===0?'Không chữ số nào của lần đoán có trong số bí mật.':`Trong 4 chữ số vừa đoán, có đúng <b>${A+B}</b> chữ số nằm trong số bí mật, ${A?`${A} chữ số đúng chỗ.`:'không chữ số nào đúng chỗ.'}`);
   if(A===0&&B>0)L.push('Vì không chữ số nào đúng chỗ, mỗi chữ số vừa đoán bị loại khỏi vị trí đã đặt (✕ trong bảng).');
   L.push(gone.length?`Loại hẳn chữ số: <b>${gone.join(' ')}</b>.`:'Chưa loại hẳn thêm chữ số nào.');
@@ -243,7 +243,7 @@ $('rows').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(tr)toggle(+tr.d
 function draw(){
   const counts=recount(), m=getMode();
   if(sel>=st.h.length)sel=-1;
-  $('rows').innerHTML=st.h.length?st.h.map(([g,f],i)=>`<tr data-i="${i}" tabindex="0" role="button" aria-expanded="${i===sel}" class="${i===6?'seven':''} ${i===sel?'sel':''}"><td>${i+1}</td><td class="g">${st.peek?[...g].map(d=>counts[i].dead.includes(d)?`<s>${d}</s>`:d).join(''):g}${st.peek&&counts[i].probe?'<small>dò</small>':''}</td><td>${fmt(f)}</td>${st.peek?`<td class="n">${counts[i].n}</td>`:''}</tr>${i===sel?`<tr class="rv"><td colspan="${st.peek?4:3}">${review(i,counts[i],g,f)}</td></tr>`:''}`).join(''):`<tr><td colspan="${st.peek?4:3}" style="color:var(--mute)">Chưa có lượt nào. ${m===2?'Máy đã chốt 1 trong 5040 đáp án.':'Máy đang giữ 5040 đáp án.'}</td></tr>`;
+  $('rows').innerHTML=st.h.length?st.h.map(([g,f],i)=>`<tr data-i="${i}" tabindex="0" role="button" aria-expanded="${i===sel}" class="${i===6?'seven':''} ${i===sel?'sel':''}"><td>${i+1}</td><td class="g">${st.peek?[...g].map(d=>counts[i].dead.includes(d)?`<s>${d}</s>`:d).join(''):g}${st.peek&&counts[i].probe?'<small>dò</small>':''}</td><td>${fmt(f)}</td>${st.peek?`<td class="n">${f===WIN?0:counts[i].n}</td>`:''}</tr>${i===sel?`<tr class="rv"><td colspan="${st.peek?4:3}">${review(i,counts[i],g,f)}</td></tr>`:''}`).join(''):`<tr><td colspan="${st.peek?4:3}" style="color:var(--mute)">Chưa có lượt nào. ${m===2?'Máy đã chốt 1 trong 5040 đáp án.':'Máy đang giữ 5040 đáp án.'}</td></tr>`;
   $('hint').hidden=!st.h.length;$('nh').hidden=!st.peek;$('peek').setAttribute('aria-pressed',st.peek);$('peek').textContent=st.peek?'Ngừng soi':'Soi máy';
   [...$('slots').children].forEach((e,i)=>e.textContent=cur[i]||'');
   [...$('pad').children].forEach((b,i)=>b.disabled=locked()||cur.length===4||cur.includes(String(i)));
