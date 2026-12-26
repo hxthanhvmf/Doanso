@@ -55,6 +55,8 @@ tr.rv td{font:14px/1.5 "Be Vietnam Pro",system-ui,sans-serif;padding:10px;border
 .gr .h{color:var(--mute);font-weight:700}.gr .l{text-align:left;font:12px "Be Vietnam Pro",sans-serif;color:var(--mute);padding:4px 0 0 2px}
 .gr .x{color:var(--mute);opacity:.5}.gr .nw{color:var(--bull);font-weight:700}.gr .in{color:var(--accent);font-weight:700}
 .gr .new{background:var(--card);box-shadow:0 0 0 2px var(--accent)}.gr .g{border-color:var(--cow)}
+details.gd{margin:8px 0}details.gd>summary{cursor:pointer;font-weight:600;padding:6px 0}
+.tk{margin:0 0 8px;padding:0;list-style:none}.tk li{margin:4px 0}.tk .vp{font:13px "JetBrains Mono",monospace}
 h3.rs-h{font:700 15px "Bricolage Grotesque",system-ui,sans-serif;margin:12px 0 4px}
 .rs{margin:0 0 8px;padding-left:20px}.rs li{margin:5px 0}
 .rs details{color:var(--ink)}.rs summary{cursor:pointer}
@@ -361,11 +363,39 @@ function ruleGroups(dom,G,log){
   log.push({t:'rule',why:`${intro}; số bí mật có 4 chữ số nên `+(req===0?`${rest.length>1?'các chữ số':'chữ số'} còn lại (${listD(rest)}) vắng mặt`:`${rest.length>1?'các chữ số':'chữ số'} còn lại (${listD(rest)}) có mặt`),fx:effects(a,dom)});
   return true;
 }
+// ----- Ghép chặt vị trí (kiểu Hall): k chữ số chỉ vừa k vị trí, hoặc k vị trí chỉ vừa k chữ số -----
+const subsets=(arr,k)=>{const out=[];const f=(i,c)=>{if(c.length===k){out.push(c);return;}for(let j=i;j<arr.length;j++)f(j+1,c.concat(arr[j]));};f(0,[]);return out;};
+const posList=m=>vals(m&POS).map(v=>v+1).join(', ');
+function ruleHall(dom,G,log){
+  const sureD=[];for(let d=0;d<10;d++)if(!(dom[d]&ABS))sureD.push(d);
+  for(let k=2;k<=3;k++){
+    for(const S of subsets(sureD,k)){                 // k chữ số chắc chắn có mặt, chỉ có k vị trí để đứng
+      const U=S.reduce((m,d)=>m|(dom[d]&POS),0);
+      if(popc(U)<k)throw new Contra(`${listD(S)} đều có mặt nhưng chỉ còn ${popc(U)} vị trí (${posList(U)}) để đứng`);
+      if(popc(U)===k){
+        let ch=false;const a=dom.slice();
+        for(let e=0;e<10;e++)if(!S.includes(e)&&(dom[e]&U)){dom[e]&=~U;ch=true;}
+        if(ch){log.push({t:'rule',why:`${listD(S)} đều có mặt mà chỉ còn chỗ ở vị trí ${posList(U)} → ${k} chữ số này chiếm hết ${k} vị trí đó`,fx:effects(a,dom)});return true;}
+      }
+    }
+    for(const P of subsets([0,1,2,3],k)){             // k vị trí, chỉ k chữ số có thể đứng
+      const m=P.reduce((x,p)=>x|1<<p,0),C=[];
+      for(let d=0;d<10;d++)if(dom[d]&m)C.push(d);
+      if(C.length<k)throw new Contra(`vị trí ${P.map(p=>p+1).join(', ')} cần ${k} chữ số khác nhau nhưng chỉ còn ${C.length} chữ số có thể đứng`);
+      if(C.length===k){
+        let ch=false;const a=dom.slice();
+        for(const d of C){const nd=dom[d]&m;if(nd!==dom[d]){dom[d]=nd;ch=true;}}
+        if(ch){log.push({t:'rule',why:`Vị trí ${P.map(p=>p+1).join(', ')} chỉ còn ${listD(C)} có thể đứng, mà cần đủ ${k} chữ số → cả ${k} chữ số này đều có mặt và chỉ đứng ở các vị trí đó`,fx:effects(a,dom)});return true;}
+      }
+    }
+  }
+  return false;
+}
 function propagate(dom,G,log){
   for(let it=0;it<300;it++){
     let ch=false;
     for(const g of G)if(ruleGuess(dom,g,log)){ch=true;break;}
-    if(!ch)ch=ruleSums(dom,G,log)||ruleGroups(dom,G,log)||ruleFixed(dom,G,log)||ruleHidden(dom,G,log)||rulePresence(dom,G,log);
+    if(!ch)ch=ruleSums(dom,G,log)||ruleGroups(dom,G,log)||ruleFixed(dom,G,log)||ruleHidden(dom,G,log)||ruleHall(dom,G,log)||rulePresence(dom,G,log);
     if(!ch)return;
   }
 }
@@ -375,7 +405,46 @@ function assumeText(d,v,G){
   const tags=G.filter(g=>g.d[v]===d).map(g=>`A ở lượt ${g.k}`);
   return `Giả sử ${BD(d)} ở vị trí ${v+1}`+(tags.length?` (tức là ${tags.join(', ')})`:'');
 }
-function solve(dom,G,log){            // suy luận trực tiếp, rồi thử giả sử từng khả năng
+// ----- Chia trường hợp: một điều chắc chắn xảy ra theo một trong vài cách; xét từng cách, tìm kết luận chung -----
+function splitsOf(dom,G){
+  const out=[],PRE=d=>!(dom[d]&ABS),ABSD=d=>!(dom[d]&POS);
+  const known=[];for(let d=0;d<10;d++)if(PRE(d))known.push(d);
+  const und=[];for(let d=0;d<10;d++)if(!PRE(d)&&!ABSD(d))und.push(d);
+  const seen=new Set();
+  const addGroup=(set,need,text)=>{ if(need<1||set.length<2||set.length>4)return;
+    const key='g'+set.join();if(seen.has(key))return;seen.add(key);
+    out.push({text,opts:set.map(d=>({label:`${BD(d)} có mặt`,set:t=>{t[d]&=POS;}}))});};
+  for(const g of G){
+    const P=g.A+g.B,inG=g.d.filter(d=>und.includes(d)),sureIn=g.d.filter(PRE).length;
+    addGroup(inG,P-sureIn,`Lượt ${g.k} (${BD(g.s)}, ${g.A}A${g.B}B) còn ${P-sureIn} chữ số có mặt trong ${listD(inG)}, nên ít nhất một chữ số trong nhóm đó có mặt`);
+    const outG=und.filter(d=>!g.d.includes(d)),sureOut=known.filter(d=>!g.d.includes(d)).length;
+    addGroup(outG,4-P-sureOut,`Ngoài lượt ${g.k} còn ${4-P-sureOut} chữ số có mặt trong ${listD(outG)}, nên ít nhất một chữ số trong nhóm đó có mặt`);
+  }
+  for(const d of known){const m=dom[d]&POS;if(popc(m)>=2&&popc(m)<=3){
+    out.push({text:`${BD(d)} chắc chắn có mặt, chỉ có thể ở vị trí ${posList(m)}`,opts:vals(m).map(p=>({label:`${BD(d)} ở vị trí ${p+1}`,set:t=>{t[d]=1<<p;}}))});}}
+  for(let p=0;p<4;p++){const C=[];for(let d=0;d<10;d++)if(dom[d]>>p&1)C.push(d);
+    if(C.length>=2&&C.length<=4)out.push({text:`Vị trí ${p+1} phải có một chữ số, chỉ có thể là ${listD(C)}`,opts:C.map(d=>({label:`${BD(d)} ở vị trí ${p+1}`,set:t=>{t[d]=1<<p;}}))});}
+  return out;
+}
+function bestCases(dom,G){
+  let best=null;
+  for(const sp of splitsOf(dom,G)){
+    const cs=[];let size=0;
+    for(const o of sp.opts){
+      const t=dom.slice(),tl=[];o.set(t);
+      try{propagate(t,G,tl);cs.push({label:o.label,steps:tl,contra:null,t,res:effects(dom,t)});}
+      catch(e){if(!(e instanceof Contra))throw e;cs.push({label:o.label,steps:tl,contra:e.msg,t:null});}
+      size+=tl.length;
+    }
+    const live=cs.filter(c=>c.t);
+    let un=Array(10).fill(0);for(const c of live)for(let d=0;d<10;d++)un[d]|=c.t[d];
+    let gain=0;for(let d=0;d<10;d++)if(dom[d]&~un[d])gain++;
+    if(live.length&&!gain)continue;
+    if(!best||size<best.size)best={sp,cs,live,un,size};
+  }
+  return best;
+}
+function solve(dom,G,log,depth=0){            // suy luận trực tiếp, rồi thử giả sử từng khả năng
   propagate(dom,G,log);
   for(let round=0;round<40;round++){
     let best=null;
@@ -389,6 +458,25 @@ function solve(dom,G,log){            // suy luận trực tiếp, rồi thử g
           if(!best||tl.length<best.tl.length||(tl.length===best.tl.length&&popc(drop)>popc(best.drop)))best={d,v,drop,tl,msg:e.msg};}
       }
     }
+    if(!best&&depth===0){
+      const bc=depth===0?bestCases(dom,G):null;if(bc){
+      if(!bc.live.length)throw new Contra('mọi trường hợp đều dẫn đến mâu thuẫn');
+      const a=dom.slice();for(let d=0;d<10;d++)dom[d]&=bc.un[d];
+      log.push({t:'cases',split:bc.sp.text,cases:bc.cs.map(c=>({label:c.label,steps:c.steps,contra:c.contra,res:c.res||null})),concl:effects(a,dom)});
+      propagate(dom,G,log);continue;}
+    }
+    if(!best&&depth===0){                 // phản chứng hai tầng: giả sử A, bên trong lại phải giả sử thêm B
+      for(let d=0;d<10;d++){
+        if(popc(dom[d])<2)continue;
+        const tries=vals(dom[d]).map(v=>({v,keep:1<<v,drop:1<<v}));
+        if((dom[d]&ABS)&&popc(dom[d]&POS)>=2)tries.push({v:5,keep:dom[d]&POS,drop:dom[d]&POS});
+        for(const{v,keep,drop}of tries){
+          const t=dom.slice(),tl=[];t[d]=keep;
+          try{solve(t,G,tl,1);}catch(e){if(!(e instanceof Contra))throw e;
+            if(!best||tl.length<best.tl.length)best={d,v,drop,tl,msg:e.msg};}
+        }
+      }
+    }
     if(!best)break;
     const{d,v}=best;dom[d]&=~best.drop;
     const concl=v===4?`Vậy ${BD(d)} có mặt`:v===5?`Vậy ${BD(d)} vắng mặt`:`Vậy ${BD(d)} không ở vị trí ${v+1}`;
@@ -397,19 +485,21 @@ function solve(dom,G,log){            // suy luận trực tiếp, rồi thử g
     propagate(dom,G,log);
   }
 }
-function reasonHistory(hist){         // hist: [[chuỗi đoán, f],...] với f = A*5+B
-  const out=[],G=[];let dom=Array(10).fill(31);
-  hist.forEach(([gs,f],i)=>{
-    G.push({k:i+1,s:gs,d:[...gs].map(Number),A:f/5|0,B:f%5});
-    const log=[],before=dom.slice();let contra=null;
-    try{solve(dom,G,log);}catch(e){if(!(e instanceof Contra))throw e;contra=e.msg;}
-    out.push({before,after:dom.slice(),log,contra});
-  });
-  return out;
+function reasonUpTo(hist,n,S){          // S: bộ nhớ đệm {h,G,dom,out}; chỉ tính thêm các lượt chưa tính
+  if(S.h.length>hist.length||S.h.some((x,i)=>x[0]!==hist[i][0]||x[1]!==hist[i][1])){S.h=[];S.G=[];S.dom=Array(10).fill(31);S.out=[];}
+  for(let i=S.out.length;i<Math.min(n,hist.length);i++){
+    const[gs,f]=hist[i];
+    S.G.push({k:i+1,s:gs,d:[...gs].map(Number),A:f/5|0,B:f%5});
+    const log=[],before=S.dom.slice();let contra=null;
+    try{solve(S.dom,S.G,log);}catch(e){if(!(e instanceof Contra))throw e;contra=e.msg;}
+    S.out.push({before,after:S.dom.slice(),log,contra});S.h.push([gs,f]);
+  }
+  return S.out;
 }
+function reasonHistory(hist){return reasonUpTo(hist,hist.length,{h:[],G:[],dom:Array(10).fill(31),out:[]}).slice();}
 
-let rsKey='',rsVal=null;                 // lưu kết quả suy luận để khỏi tính lại
-const reasonFor=()=>{const k=JSON.stringify(st.h);if(k!==rsKey){rsKey=k;rsVal=reasonHistory(st.h);}return rsVal;};
+const rsS={h:[],G:[],dom:Array(10).fill(31),out:[]};
+const reasonFor=n=>reasonUpTo(st.h,n===undefined?st.h.length:n+1,rsS);
 const $=id=>document.getElementById(id);
 let st={h:[],peek:false,secret:null,mode:0,ex:false,ans:null}, cur='', S=[], busy=true, timer=null, sel=-1;   // sel: lượt đang xem lại; timer != null: máy đang tự chơi
 const getMode=()=>st.mode??(st.ex?1:0);                   // 0: ăn gian, 1: siêu cấp, 2: thật thà
@@ -434,13 +524,15 @@ function stat(set){
   return{st:cnt.map(x=>x===0?'out':x===set.length?'in':'?'),pos};
 }
 function reasonHtml(i,a,b){            // phần "Suy luận từng bước" của một lượt
-  const R=reasonFor()[i];if(!R||R.contra)return '';
-  const line=e=>`<li>${e.why} → ${e.fx.join('; ')}.</li>`;
+  const R=reasonFor(i)[i];if(!R||R.contra)return '';
+  const line=e=>e.t==='rule'?`<li>${e.why} → ${e.fx.join('; ')}.</li>`:e.t==='hyp'?hypLi(e,''):casesLi(e,'');
+  const hypLi=(e,open)=>`<li><details${open}><summary>${e.assume} → mâu thuẫn. <b>${e.concl}.</b></summary><ol>${e.steps.map(line).join('')}<li class="bad">Mâu thuẫn: ${e.contra}.</li></ol></details></li>`;
+  const casesLi=(e,open)=>`<li><details${open}><summary>${e.split}. Xét từng trường hợp → <b>${e.concl.join('; ')}.</b></summary><ol>${e.cases.map(c=>`<li>Nếu ${c.label}:<ol>${c.steps.map(line).join('')}${c.contra?`<li class="bad">Mâu thuẫn: ${c.contra}.</li>`:`<li>→ ${c.res.length?c.res.join('; '):'chưa suy thêm được'}.</li>`}</ol></li>`).join('')}</ol></details></li>`;
   let first=true;
   const items=R.log.map(e=>{
     if(e.t==='rule')return line(e);
     const open=first?' open':'';first=false;
-    return `<li><details${open}><summary>${e.assume} → mâu thuẫn. <b>${e.concl}.</b></summary><ol>${e.steps.map(line).join('')}<li class="bad">Mâu thuẫn: ${e.contra}.</li></ol></details></li>`;
+    return e.t==='hyp'?hypLi(e,open):casesLi(e,open);
   }).join('');
   const miss=[];                       // điều vét cạn thấy mà suy luận ngắn chưa giải thích được
   for(let d=0;d<10;d++){
@@ -450,6 +542,21 @@ function reasonHtml(i,a,b){            // phần "Suy luận từng bước" c�
   }
   return `<h3 class="rs-h">Suy luận từng bước</h3>`+(R.log.length?`<ol class="rs">${items}</ol>`:'<p>Lượt này chưa suy thêm được điều gì bằng lập luận.</p>')
     +(miss.length?`<p class="lg">Chỉ vét cạn mới thấy được, suy luận ngắn chưa giải thích: ${miss.slice(0,8).join('; ')}${miss.length>8?'…':''}.</p>`:'');
+}
+function summaryHtml(c,a,b,f){          // "Tổng kết suy luận": tình hình sau lượt này
+  const D=[0,1,2,3,4,5,6,7,8,9],B=x=>`<b>${x}</b>`;
+  const inn=D.filter(d=>b.st[d]==='in'),out=D.filter(d=>b.st[d]==='out'),unk=D.filter(d=>b.st[d]==='?');
+  const row=[];
+  row.push(`<li>✓ Chắc chắn có mặt: ${inn.length?inn.map(B).join(' '):'chưa có'}.</li>`);
+  row.push(`<li>✕ Đã loại: ${out.length?out.map(B).join(' '):'chưa có'}.</li>`);
+  if(unk.length)row.push(`<li>? Chưa rõ: ${unk.map(B).join(' ')}.</li>`);
+  const pl=[0,1,2,3].map(p=>{const ds=D.filter(d=>b.pos[p][d]);return ds.length===1?`vị trí ${p+1} là ${B(ds[0])}`:`vị trí ${p+1} có thể là ${ds.map(B).join(' ')}`;});
+  row.push(`<li>Theo vị trí: ${pl.join('; ')}.</li>`);
+  const nw=[];D.forEach(d=>{if(a.st[d]!=='out'&&b.st[d]==='out')nw.push(`loại ${B(d)}`);if(a.st[d]!=='in'&&b.st[d]==='in')nw.push(`${B(d)} có mặt`);});
+  [0,1,2,3].forEach(p=>{const na=a.pos[p].filter(Boolean).length,nb=b.pos[p].filter(Boolean).length;if(nb===1&&na>1)nw.push(`vị trí ${p+1} là ${B(b.pos[p].indexOf(true))}`);});
+  row.push(`<li>Mới ở lượt này: ${nw.length?nw.join('; '):'chưa xác định thêm điều gì chắc chắn'}.</li>`);
+  row.push(`<li>Còn <b>${f===WIN?0:c.after.length}</b> đáp án.</li>`);
+  return `<h3 class="rs-h">Tổng kết suy luận</h3><ul class="tk">${row.join('')}</ul>`;
 }
 function review(i,c,g,f){
   const a=stat(c.before), b=stat(c.after), A=f/5|0, B=f%5, D=[0,1,2,3,4,5,6,7,8,9];
@@ -471,7 +578,7 @@ function review(i,c,g,f){
   for(let p=0;p<4;p++)grid+=cell('l','Vị trí '+(p+1))+D.map(d=>{
     const g1=g[p]==+d||g[p]===String(d)?' g':'';
     return cell((b.pos[p][d]?'p':a.pos[p][d]?'nw':'x')+g1,b.pos[p][d]?'•':a.pos[p][d]?'✕':'·');}).join('');
-  return `${L.map(x=>`<p>${x}</p>`).join('')}<div class="gr" role="img" aria-label="Bảng chữ số theo vị trí sau lượt ${i+1}">${grid}</div><p class="lg">• còn có thể · ✕ vừa bị loại · ✓ chắc chắn có · khung xanh: chữ số bạn đã đặt ở vị trí đó. Tính trên mọi số còn khớp tới hết lượt này.</p>${reasonHtml(i,a,b)}`;
+  return `${L.map(x=>`<p>${x}</p>`).join('')}<details class="gd"><summary>Bảng khả năng (bấm để mở)</summary><div class="gr" role="img" aria-label="Bảng chữ số theo vị trí sau lượt ${i+1}">${grid}</div><p class="lg">• còn có thể · ✕ vừa bị loại · ✓ chắc chắn có · khung xanh: chữ số bạn đã đặt ở vị trí đó. Tính trên mọi số còn khớp tới hết lượt này.</p></details>${reasonHtml(i,a,b)}${summaryHtml(c,a,b,f)}`;
 }
 function toggle(i,kb){sel=sel===i?-1:i;draw();if(kb)$('rows').querySelector(`tr[data-i="${i}"]`)?.focus();}
 $('rows').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(tr)toggle(+tr.dataset.i);};
